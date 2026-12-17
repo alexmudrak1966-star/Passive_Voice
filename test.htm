@@ -1979,7 +1979,8 @@ function DownTime(){
 (function () {
   const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwTSJPU_kAXaql9SO_AQOlphjdVAfLrPITCweeAapw-TgfPwy72wtalHGG__qMkS8na/exec';
 
-    const studentName = localStorage.getItem('studentName') || 'Не вказано';
+    
+  const studentName = localStorage.getItem('studentName') || 'Не вказано';
   const studentClass = localStorage.getItem('studentClass') || 'Не вказано';
 
   const answersLog = {};
@@ -2007,7 +2008,7 @@ function DownTime(){
     }
   });
 
-  // Збереження речення та відповіді учня
+  // Збереження речення та відповіді учня для конкретного QNum
   function saveQuestionData(qNum, usedHint) {
     const qBlock = document.getElementById('Q_' + qNum);
     if (!qBlock) return;
@@ -2018,49 +2019,48 @@ function DownTime(){
     const inputEl = document.getElementById('Q_' + qNum + '_Guess') || qBlock.querySelector('input[type="text"], textarea');
     const studentAnswer = inputEl && inputEl.value.trim() ? inputEl.value.trim() : '(не введено)';
 
+    const prevHint = answersLog[qNum] ? answersLog[qNum].hint : false;
+
     answersLog[qNum] = {
       question: qText,
       answer: studentAnswer,
-      hint: Boolean(usedHint)
+      hint: Boolean(usedHint || prevHint)
     };
   }
 
-  // Перевіряємо тільки ті питання, які реально показані в цьому тесті (10 із 30)
-  function areAllQuestionsCompleted() {
-    if (typeof State === 'undefined' || !Array.isArray(State)) return false;
-
-    // Скільки питань має бути показано у тесті (у JQuiz це QsToShow або 10)
-    const targetCount = (typeof QsToShow !== 'undefined' && QsToShow > 0) ? QsToShow : 10;
-
-    // Рахуємо питання, які в масиві State вже мають статус завершених (State[i][0] >= 0)
-    let completedCount = 0;
-    for (let i = 0; i < State.length; i++) {
-      if (State[i] && State[i][0] >= 0) {
-        completedCount++;
-      }
-    }
-
-    return completedCount >= targetCount;
-  }
-
-  // Одноразова відправка результатів у Google Таблицю (по стовпцях 1–10)
+  // Збирає всі показані в тесті питання (навіть пропущені) і відправляє в Google Таблицю
   function sendToGoogleSheet() {
     if (resultsSent) return;
     resultsSent = true;
     window.removeEventListener('beforeunload', handleBeforeUnload);
 
-    const sentencesList = Object.keys(answersLog)
-      .sort((a, b) => Number(a) - Number(b))
-      .map(qNum => {
-        const item = answersLog[qNum];
-        let statusMark = '❌';
-        if (item.hint) {
-          statusMark = '👁️ (підказка)';
-        } else if (typeof State !== 'undefined' && State[qNum] && State[qNum][0] === 1) {
-          statusMark = '✅';
-        }
-        return item.question + ' → ' + item.answer + ' ' + statusMark;
-      });
+    // Знаходимо всі питання, які увійшли в поточний тест (у JQuiz вони присутні в DOM або в масиві I)
+    const visibleQBlocks = Array.from(document.querySelectorAll('li.QuizQuestion[id^="Q_"]'));
+    const qNumbers = visibleQBlocks
+      .map(el => Number(el.id.replace('Q_', '')))
+      .filter(n => !isNaN(n));
+
+    // Перед відправкою дозчитуємо всі видимі питання, якщо учень якесь пропустив без кліку
+    qNumbers.forEach(qNum => {
+      if (!answersLog[qNum]) {
+        saveQuestionData(qNum, false);
+      }
+    });
+
+    const targetList = qNumbers.length > 0
+      ? qNumbers
+      : Object.keys(answersLog).map(Number).sort((a, b) => a - b);
+
+    const sentencesList = targetList.map(qNum => {
+      const item = answersLog[qNum] || { question: '', answer: '(не введено)', hint: false };
+      let statusMark = '❌';
+      if (item.hint) {
+        statusMark = '👁️ (підказка)';
+      } else if (typeof State !== 'undefined' && State[qNum] && State[qNum][0] === 1) {
+        statusMark = '✅';
+      }
+      return item.question + ' → ' + item.answer + ' ' + statusMark;
+    });
 
     const finalScore = (typeof Score !== 'undefined') ? Score + '%' : '';
 
@@ -2079,6 +2079,17 @@ function DownTime(){
     }).catch(err => console.error('Помилка відправки:', err));
   }
 
+  // Перевіряє, чи поточне питання є останнім у списку (10-м із 10)
+  function isLastQuestion(qNum) {
+    const visibleQBlocks = Array.from(document.querySelectorAll('li.QuizQuestion[id^="Q_"]'));
+    if (visibleQBlocks.length > 0) {
+      const lastId = visibleQBlocks[visibleQBlocks.length - 1].id;
+      return lastId === 'Q_' + qNum;
+    }
+    const targetCount = (typeof QsToShow !== 'undefined' && QsToShow > 0) ? QsToShow : 10;
+    return Object.keys(answersLog).length >= targetCount;
+  }
+
   window.addEventListener('load', function () {
     // Блокуємо вставку та автопереклад на всіх полях вводу
     document.querySelectorAll('input, textarea').forEach(el => {
@@ -2088,37 +2099,43 @@ function DownTime(){
       el.addEventListener('drop', e => e.preventDefault());
     });
 
-    // Перехоплення перевірки відповіді (CheckShortAnswer)
+    // 1. Зберігаємо введену відповідь навіть якщо учень просто перемкнув питання стрілкою (ChangeQ)
+    if (typeof window.ChangeQ === 'function') {
+      const origChangeQ = window.ChangeQ;
+      window.ChangeQ = function () {
+        if (typeof CurrQNum !== 'undefined') {
+          saveQuestionData(CurrQNum, false);
+        }
+        return origChangeQ.apply(this, arguments);
+      };
+    }
+
+    // 2. Перехоплення перевірки відповіді (CheckShortAnswer)
     if (typeof window.CheckShortAnswer === 'function') {
       const origCheckShortAnswer = window.CheckShortAnswer;
 
       window.CheckShortAnswer = function (QNum) {
-        const wasHinted = answersLog[QNum] && answersLog[QNum].hint;
-        saveQuestionData(QNum, wasHinted);
-
+        saveQuestionData(QNum, false);
         const res = origCheckShortAnswer.apply(this, arguments);
 
-        if (areAllQuestionsCompleted()) {
+        // Відправляємо одразу, щойно учень перевірив останнє (10-те) речення
+        if (isLastQuestion(QNum)) {
           sendToGoogleSheet();
         }
         return res;
       };
     }
 
-    // Перехоплення кнопки "Показати відповідь" (ShowAnswer)
+    // 3. Перехоплення кнопки "Показати відповідь" (ShowAnswer)
     if (typeof window.ShowAnswer === 'function') {
       const origShowAnswer = window.ShowAnswer;
 
       window.ShowAnswer = function (QNum) {
-        if (!answersLog[QNum]) {
-          saveQuestionData(QNum, true);
-        } else {
-          answersLog[QNum].hint = true;
-        }
-
+        saveQuestionData(QNum, true);
         const res = origShowAnswer.apply(this, arguments);
 
-        if (areAllQuestionsCompleted()) {
+        // Відправляємо одразу, якщо підказку натиснули на останньому (10-му) реченні
+        if (isLastQuestion(QNum)) {
           sendToGoogleSheet();
         }
         return res;
