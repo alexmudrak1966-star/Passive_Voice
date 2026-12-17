@@ -216,7 +216,7 @@ ol.MSelAnswers {
 .PartialAnswer {
   font-size: 1.05rem;
   letter-spacing: 0.08em;
-  color: #4a3560;
+  color: #ffe082;
 }
 
 .Highlight {
@@ -1905,15 +1905,15 @@ function DownTime(){
 <div id="QNav" class="QuestionNavigation">
 
 <p style="text-align: right;">
-<button id="ShowMethodButton" class="FuncButton" onclick="ShowHideQuestions(); return false;">Show all questions</button>
+<button id="ShowMethodButton" class="FuncButton" onclick="ShowHideQuestions(); return false;">всі зразу</button>
 </p>
 
 <div id="OneByOneReadout">
-<button id="PrevQButton" class="FuncButton" onclick="ChangeQ(-1); return false;">&lt;=</button>
+<button id="PrevQButton" class="FuncButton" onclick="ChangeQ(-1); return false;">попереднє</button>
 
 <span id="QNumReadout" class="QNum">&#160;</span>
 
-<button id="NextQButton" class="FuncButton" onclick="ChangeQ(1); return false;">=&gt;</button>
+<button id="NextQButton" class="FuncButton" onclick="ChangeQ(1); return false;">наступне</button>
 <br />
 </div>
 
@@ -1979,7 +1979,7 @@ function DownTime(){
 (function () {
   const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwTSJPU_kAXaql9SO_AQOlphjdVAfLrPITCweeAapw-TgfPwy72wtalHGG__qMkS8na/exec';
 
-  const studentName = localStorage.getItem('studentName') || 'Не вказано';
+    const studentName = localStorage.getItem('studentName') || 'Не вказано';
   const studentClass = localStorage.getItem('studentClass') || 'Не вказано';
 
   const answersLog = {};
@@ -2025,15 +2025,22 @@ function DownTime(){
     };
   }
 
-  // Перевірка, чи всі 10 речень пройдені
+  // Перевіряємо тільки ті питання, які реально показані в цьому тесті (10 із 30)
   function areAllQuestionsCompleted() {
     if (typeof State === 'undefined' || !Array.isArray(State)) return false;
+
+    // Скільки питань має бути показано у тесті (у JQuiz це QsToShow або 10)
+    const targetCount = (typeof QsToShow !== 'undefined' && QsToShow > 0) ? QsToShow : 10;
+
+    // Рахуємо питання, які в масиві State вже мають статус завершених (State[i][0] >= 0)
+    let completedCount = 0;
     for (let i = 0; i < State.length; i++) {
-      if (State[i] && State[i][0] < 0) {
-        return false;
+      if (State[i] && State[i][0] >= 0) {
+        completedCount++;
       }
     }
-    return true;
+
+    return completedCount >= targetCount;
   }
 
   // Одноразова відправка результатів у Google Таблицю (по стовпцях 1–10)
