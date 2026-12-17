@@ -1979,7 +1979,6 @@ function DownTime(){
 (function () {
   const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxOGVyynegZnAgaUTKhh2WF_Z2rCeCAyPu94hiFfVjImfmTe1pPJmQ5SvcA4f7Ho9rB/exec';
 
-    
   const studentName = localStorage.getItem('studentName') || 'Не вказано';
   const studentClass = localStorage.getItem('studentClass') || 'Не вказано';
 
@@ -2034,13 +2033,11 @@ function DownTime(){
     resultsSent = true;
     window.removeEventListener('beforeunload', handleBeforeUnload);
 
-    // Знаходимо всі питання, які увійшли в поточний тест (у JQuiz вони присутні в DOM або в масиві I)
     const visibleQBlocks = Array.from(document.querySelectorAll('li.QuizQuestion[id^="Q_"]'));
     const qNumbers = visibleQBlocks
       .map(el => Number(el.id.replace('Q_', '')))
       .filter(n => !isNaN(n));
 
-    // Перед відправкою дозчитуємо всі видимі питання, якщо учень якесь пропустив без кліку
     qNumbers.forEach(qNum => {
       if (!answersLog[qNum]) {
         saveQuestionData(qNum, false);
@@ -2051,18 +2048,24 @@ function DownTime(){
       ? qNumbers
       : Object.keys(answersLog).map(Number).sort((a, b) => a - b);
 
+    let totalPoints = 0;
+    const totalQuestions = targetList.length || 10;
+
     const sentencesList = targetList.map(qNum => {
       const item = answersLog[qNum] || { question: '', answer: '(не введено)', hint: false };
       let statusMark = '❌';
+
       if (item.hint) {
         statusMark = '👁️ (підказка)';
-      } else if (typeof State !== 'undefined' && State[qNum] && State[qNum][0] === 1) {
-        statusMark = '✅';
+      } else if (typeof State !== 'undefined' && State[qNum] && State[qNum][0] > 0) {
+        totalPoints += State[qNum][0];
+        statusMark = State[qNum][0] === 1 ? '✅' : '✅ (' + Math.round(State[qNum][0] * 100) + '%)';
       }
+
       return item.question + ' → ' + item.answer + ' ' + statusMark;
     });
 
-    const finalScore = (typeof Score !== 'undefined') ? Score + '%' : '';
+    const finalScore = Math.round((totalPoints / totalQuestions) * 100) + '%';
 
     const payload = {
       name: studentName,
@@ -2118,7 +2121,6 @@ function DownTime(){
         saveQuestionData(QNum, false);
         const res = origCheckShortAnswer.apply(this, arguments);
 
-        // Відправляємо одразу, щойно учень перевірив останнє (10-те) речення
         if (isLastQuestion(QNum)) {
           sendToGoogleSheet();
         }
@@ -2134,7 +2136,6 @@ function DownTime(){
         saveQuestionData(QNum, true);
         const res = origShowAnswer.apply(this, arguments);
 
-        // Відправляємо одразу, якщо підказку натиснули на останньому (10-му) реченні
         if (isLastQuestion(QNum)) {
           sendToGoogleSheet();
         }
@@ -2144,9 +2145,6 @@ function DownTime(){
   });
 })();
 </script>
-
-
-
 
 
 </body>
